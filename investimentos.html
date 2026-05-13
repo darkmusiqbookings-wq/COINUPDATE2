@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Investir</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      const myInvests = DB.getInvestments(user.id);
+
+      const todayStr = new Date().toLocaleDateString();
+
+      window.claimProductProfit = async function(pkgId) {
+        const inv = DB.cache.investments.find(i => i.userId === user.id && i.packageId === pkgId);
+        if (!inv || inv.last_claim === todayStr) return;
+
+        const pkg = CRYPTO_PRODUCTS.find(p => p.id === pkgId);
+        if(!pkg) return;
+
+        inv.last_claim = todayStr;
+        inv.claimed_days = (inv.claimed_days || 0) + 1;
+        
+        if (inv.claimed_days >= pkg.days) {
+          inv.status = 'completed';
+        }
+        
+        DB.saveLocal();
+        
+        user.balance += pkg.dailyReturn;
+        user.profit_history = user.profit_history || [];
+        user.profit_history.push({ date: new Date().toISOString(), amount: pkg.dailyReturn });
+        
+        await DB.updateUser(user.id, { balance: user.balance, profit_history: user.profit_history });
+        
+        showToast(`Recebeu ${pkg.dailyReturn.toLocaleString()} MZN de lucro!`, 'success');
+        setTimeout(() => location.reload(), 1500);
+      };
+
+      window.buyProduct = async function(id) {
+        const pkg = CRYPTO_PRODUCTS.find(p => p.id === id);
+        if(user.balance < pkg.price) return showToast('Saldo insuficiente', 'error');
+        if(myInvests.find(i => i.packageId === pkg.id)) return showToast('Produto já ativado', 'error');
+        
+        if(!confirm(`Ativar ${pkg.name} por ${formatMoney(pkg.price)}?`)) return;
+
+        // Bloqueia se tem máquina ativa de ciclo MAIOR ou IGUAL
+        const hasActiveHigher = myInvests.find(i => i.status !== 'completed' && i.investment >= pkg.price);
+        if (hasActiveHigher) return showToast('Já tem uma máquina activa de igual ou superior valor. Aguarde o ciclo terminar.', 'error');
+
+        // Força upgrade após ciclo completo
+        const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+        if (maxCompletedPrice > 0 && pkg.price <= maxCompletedPrice) {
+            return showToast('Evolução Obrigatória: Compre uma máquina superior ao seu último ciclo.', 'error');
+        }
+
+        user.balance -= pkg.price;
+        await DB.updateUser(user.id, { balance: user.balance });
+        await DB.addInvestment({
+          userId: user.id, packageId: pkg.id, name: pkg.name, 
+          investment: pkg.price, returnTotal: pkg.totalReturn, days: pkg.days, claimed_days: 0
+        });
+
+        if (user.referred_by) {
+          const inviter = DB.getUsers().find(u => u.referral_code === user.referred_by);
+          if (inviter) {
+            const bonus = pkg.price * 0.05; // 5% de comissão sobre a máquina
+            inviter.balance = (parseFloat(inviter.balance) || 0) + bonus;
+            inviter.commissions = (parseFloat(inviter.commissions) || 0) + bonus;
+            await DB.updateUser(inviter.id, { balance: inviter.balance, commissions: inviter.commissions });
+          }
+        }
+
+        showToast('Ativado com sucesso!', 'success');
+        setTimeout(() => location.reload(), 1500);
+      };
+
+      const html = `
+        ${buildTopbar('Investir', false)}
+
+        <div class="product-list">
+          ${CRYPTO_PRODUCTS.map(p => {
+            const owned = myInvests.find(i => i.packageId === p.id);
+            const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+            const isCompleted = owned && owned.status === 'completed';
+            const canClaim = owned && owned.last_claim !== todayStr && !isCompleted;
+            
+            let btnHtml = '';
+            if (!owned) {
+              if (maxCompletedPrice > 0 && p.price <= maxCompletedPrice) {
+                btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Upgrade Necessário</button>`;
+              } else {
+                btnHtml = `<button class="btn-buy" onclick="buyProduct(${p.id})">Ativar Agora</button>`;
+              }
+            } else if (isCompleted) {
+              btnHtml = `<button class="btn-buy" disabled style="background: #ef4444; color: #fff;">Ciclo Finalizado</button>`;
+            } else if (canClaim) {
+              btnHtml = `<button class="btn-buy" style="background: #00C853; color: #fff;" onclick="claimProductProfit(${p.id})">💰 Receber ${p.dailyReturn} MT</button>`;
+            } else {
+              btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Lucro Recebido Hoje</button>`;
+            }
+
+            return `
+            <div class="product-card" style="border-top: 3px solid ${p.color};">
+              ${p.badge ? `<div class="urgency-badge">${p.badge}</div>` : ''}
+              
+              <div class="product-header">
+                <img src="${p.logo}" class="product-img" style="border: 2px solid ${p.color};">
+                <div>
+                  <div class="product-name" style="color: ${p.color};">${p.fullName}</div>
+                  <div class="product-desc">VIP ${p.vipLevel} • ${p.days} Dias de Ciclo</div>
+                </div>
+              </div>
+
+              <div class="progress-container">
+                <div class="progress-bar" style="width: ${p.scarcity}%; background: ${p.color};"></div>
+              </div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); text-align: right; margin-bottom: 15px;">
+                Esgotado: ${p.scarcity}%
+              </div>
+
+              <div class="product-details">
+                <div class="p-detail">
+                  <div class="p-lbl">Preço (MT)</div>
+                  <div class="p-val">${p.price.toLocaleString()}</div>
+                </div>
+                <div class="p-detail">
+                  <div class="p-lbl">Renda Diária</div>
+                  <div class="p-val" style="color: var(--primary);">${p.dailyReturn.toLocaleString()}</div>
+                </div>
+                <div class="p-detail">
+                  <div class="p-lbl">Retorno Total</div>
+                  <div class="p-val">${p.totalReturn.toLocaleString()}</div>
+                </div>
+              </div>
+
+              ${btnHtml}
+            </div>
+            `;
+          }).join('')}
+        </div>
+
+        ${buildBottomNav('invest')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Perfil</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      const myInvests = DB.getInvestments(user.id);
+      const newVip = Math.min(myInvests.length, 9);
+      if(user.vip !== newVip) {
+        await DB.updateUser(user.id, { vip: newVip });
+        user.vip = newVip;
+      }
+
+      const html = `
+        ${buildTopbar('Coin Cash', true)}
+
+        <div class="profile-header">
+          <div class="profile-user">
+            <div class="avatar">${user.name.charAt(0).toUpperCase()}</div>
+            <div class="user-info">
+              <h2>Olá</h2>
+              <div class="user-phone">
+                (+258) ${user.phone}
+                <span class="vip-badge">👑 VIP ${user.vip}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-balances">
+            <div class="bal-item">
+              <div class="bal-label">Saldo da Conta</div>
+              <div class="bal-value">${formatMoney(user.balance)}</div>
+            </div>
+            <div class="bal-item">
+              <div class="bal-label">Conta de Renda</div>
+              <div class="bal-value">${(user.profit_history ? user.profit_history.reduce((sum, p) => sum + p.amount, 0) : 0).toLocaleString()} MZN</div>
+            </div>
+          </div>
+
+          <div style="background: var(--bg-card); border-radius: 12px; display: flex; justify-content: space-around; padding: 15px 0;">
+            <div class="action-item" onclick="location.href='depositar.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">💳</div>
+              <div style="font-size: 0.8rem;">Recarregar</div>
+            </div>
+            <div class="action-item" onclick="location.href='sacar.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">📤</div>
+              <div style="font-size: 0.8rem;">Saque</div>
+            </div>
+            <div class="action-item" onclick="location.href='conta.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">🏦</div>
+              <div style="font-size: 0.8rem;">Conta Bancária</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-menu">
+          <div class="menu-item" onclick="location.href='sobre.html'">
+            <div class="menu-item-left"><span class="menu-icon">🏢</span> Sobre Nós</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='historico.html'">
+            <div class="menu-item-left"><span class="menu-icon">📋</span> Registros</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='chat.html'">
+            <div class="menu-item-left"><span class="menu-icon">🎧</span> Serviço / Suporte</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='senha.html'">
+            <div class="menu-item-left"><span class="menu-icon">🔒</span> Alterar Senha</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="logout()" style="justify-content: center; color: #ff4444; margin-top: 20px;">
+            Sair da Conta
+          </div>
+        </div>
+
+        ${buildBottomNav('profile')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

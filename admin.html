@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>COIN CASH - Admin</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { margin: 0; background: var(--bg-main); color: #fff; font-family: sans-serif; }
+    .admin-sidebar { width: 260px; background: rgba(20,20,20,0.95); border-right: 1px solid var(--border); position: fixed; top: 0; left: 0; height: 100%; display: flex; flex-direction: column; z-index: 100; }
+    .admin-logo { padding: 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
+    .admin-nav { flex: 1; padding: 16px 0; overflow-y: auto; }
+    .nav-item { padding: 12px 24px; cursor: pointer; display: flex; align-items: center; color: var(--text-muted); font-size: 0.95rem; font-weight: bold; transition: 0.3s; }
+    .nav-item:hover, .nav-item.active { color: var(--primary); background: rgba(0, 200, 83, 0.1); border-right: 4px solid var(--primary); }
+    .nav-item-icon { margin-right: 12px; font-size: 1.2rem; }
+    .admin-main { margin-left: 260px; background: var(--bg-main); min-height: 100vh; flex: 1; }
+    .page-content { padding: 30px; }
+    .admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; margin-bottom: 32px; }
+    .admin-stat { background: var(--bg-card); padding: 24px; border-radius: 16px; border: 1px solid var(--border); }
+    .admin-stat-value { font-size: 2rem; font-weight: 800; color: #fff; margin-bottom: 8px; }
+    .admin-stat-label { font-size: 0.9rem; color: var(--text-muted); font-weight: bold; }
+    .card-box { background: var(--bg-card); padding: 20px; border-radius: 16px; border: 1px solid var(--border); margin-bottom: 24px; overflow-x: auto; }
+    .table { width: 100%; border-collapse: collapse; text-align: left; }
+    .table th { padding: 12px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 0.85rem; }
+    .table td { padding: 12px; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+    .action-btn { padding: 6px 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.8rem; margin-right: 5px; }
+    .btn-approve { background: var(--primary); color: #000; }
+    .btn-reject { background: #ef4444; color: #fff; }
+    .btn-edit { background: #f59e0b; color: #000; }
+    
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; display: none; align-items: center; justify-content: center; }
+    .modal { background: var(--bg-card); padding: 25px; border-radius: 16px; width: 90%; max-width: 400px; border: 1px solid var(--border); position: relative; }
+    .modal-close { position: absolute; top: 15px; right: 15px; background: none; border: none; color: #fff; font-size: 1.5rem; cursor: pointer; }
+    .modal-title { font-size: 1.2rem; font-weight: bold; margin-bottom: 20px; }
+    .field-group { margin-bottom: 15px; }
+    .field-label { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 5px; }
+    .field-input { width: 100%; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: #fff; padding: 10px; border-radius: 8px; font-size: 1rem; }
+
+    @media (max-width: 768px) {
+      .admin-sidebar { width: 70px; }
+      .admin-logo span { display: none !important; }
+      .nav-label { display: none; }
+      .nav-item { padding: 15px; justify-content: center; }
+      .nav-item-icon { margin-right: 0; font-size: 1.5rem; }
+      .admin-main { margin-left: 70px; }
+      .page-content { padding: 15px; }
+      .admin-stat-value { font-size: 1.5rem; }
+    }
+  </style>
+</head>
+<body>
+  <div id="adminApp"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      
+      function showAdminLogin() {
+        document.getElementById('adminApp').innerHTML = `
+          <div class="auth-wrapper" style="min-height: 100vh; padding: 20px;">
+            <div class="auth-box" style="border: 1px solid var(--primary); max-width: 400px; margin: 0 auto; width: 100%;">
+              <div class="auth-logo-area">
+                <div style="margin-bottom: 5px; user-select: none; line-height: 1;">
+                  <span style="font-size: 2.2rem; font-weight: 900; color: #ffffff; letter-spacing: -1.5px;">Coin</span><span style="font-size: 2.2rem; font-weight: 900; color: var(--primary); letter-spacing: -1.5px;">Cash</span>
+                </div>
+                <div style="font-size: 0.85rem; font-weight: bold; color: var(--text-muted); letter-spacing: 3px;">ADMIN PANEL</div>
+              </div>
+              <div class="form-group">
+                <input type="text" id="admin_id" class="form-control" placeholder="ID do Administrador" style="margin-bottom: 15px;">
+                <input type="password" id="admin_pass" class="form-control" placeholder="Senha">
+              </div>
+              <button class="btn-submit" onclick="checkAdmin()">Acessar Painel</button>
+            </div>
+          </div>
+        `;
+      }
+
+      window.checkAdmin = function() {
+        const id = document.getElementById('admin_id').value.trim();
+        const pass = document.getElementById('admin_pass').value;
+        if(id === "@fakhirgoat" && pass === "Altair25") {
+          sessionStorage.setItem('admin_logged_in', 'true');
+          activeTab = 'overview';
+          renderLayout();
+        } else {
+          showToast('Credenciais incorretas!', 'error');
+        }
+      };
+
+      let activeTab = 'overview';
+
+      function renderLayout() {
+        const deps = DB.getDeposits();
+        const wds = DB.getWithdrawals();
+        const pendingDeps = deps.filter(d => d.status === 'pending').length;
+        const pendingWds = wds.filter(w => w.status === 'pending').length;
+
+        const navItems = [
+          {id:'overview',label:'Visão Geral',icon:'📊'},
+          {id:'users',label:'Usuários',icon:'👥'},
+          {id:'deposits',label:'Depósitos',icon:'💳'},
+          {id:'withdrawals',label:'Saques',icon:'📤'},
+          {id:'support',label:'Suporte',icon:'💬'}
+        ];
+
+        document.getElementById('adminApp').innerHTML = `
+          <div style="display:flex; flex-direction:row; min-height:100vh; width:100%;">
+            <div class="admin-sidebar">
+              <div class="admin-logo">
+                <div style="display:flex; align-items:center; user-select:none;">
+                  <span style="font-size:1.6rem; font-weight:900; color:#ffffff; letter-spacing:-1px;">Coin</span><span style="font-size:1.6rem; font-weight:900; color:var(--primary); letter-spacing:-1px;">Cash</span>
+                  <span style="font-size: 0.65rem; font-weight: bold; color: #fff; background: #ef4444; padding: 2px 6px; border-radius: 6px; margin-left: 8px;">ADMIN</span>
+                </div>
+              </div>
+              <nav class="admin-nav">
+                ${navItems.map(n => `
+                  <div class="nav-item ${activeTab === n.id ? 'active' : ''}" onclick="setTab('${n.id}')">
+                    <span class="nav-item-icon">${n.icon}</span>
+                    <span class="nav-label">${n.label}</span>
+                    ${(n.id==='deposits'&&pendingDeps)||(n.id==='withdrawals'&&pendingWds) ? `<span style="margin-left:auto; background:#ef4444; color:#fff; font-size:0.7rem; font-weight:700; padding:2px 7px; border-radius:10px;">${n.id==='deposits'?pendingDeps:pendingWds}</span>`:''}
+                  </div>
+                `).join('')}
+              </nav>
+              <div style="padding: 20px;">
+                <button onclick="sessionStorage.removeItem('admin_logged_in'); location.reload()" style="width:100%; padding:10px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.2); border-radius:8px; color:#ef4444; font-weight:600; cursor:pointer;">Sair</button>
+              </div>
+            </div>
+            <div class="admin-main">
+              <div class="page-content" id="adminContent"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="modalOverlay"><div class="modal" id="modalContent"></div></div>
+        `;
+        renderTab();
+      }
+
+      window.setTab = function(t) {
+        activeTab = t;
+        renderLayout(); 
+      };
+
+      function formatMoneyAdmin(val) { return parseFloat(val||0).toLocaleString('pt-MZ') + ' MT'; }
+
+      function renderTab() {
+        const el = document.getElementById('adminContent');
+        const users = DB.getUsers();
+        const deps = DB.getDeposits().sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const wds = DB.getWithdrawals().sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const totalBalance = users.reduce((s,u) => s + (parseFloat(u.balance)||0), 0);
+
+        if(activeTab === 'overview') {
+          el.innerHTML = `
+            <h2 style="margin-bottom: 24px;">Visão Geral</h2>
+            <div class="admin-stats">
+              <div class="admin-stat"><div class="admin-stat-value">${users.length}</div><div class="admin-stat-label">Total Usuários</div></div>
+              <div class="admin-stat"><div class="admin-stat-value" style="color:var(--primary);">${formatMoneyAdmin(totalBalance)}</div><div class="admin-stat-label">Saldo Total dos Usuários</div></div>
+              <div class="admin-stat"><div class="admin-stat-value" style="color:#f59e0b;">${deps.filter(d=>d.status==='pending').length}</div><div class="admin-stat-label">Depósitos Pendentes</div></div>
+              <div class="admin-stat"><div class="admin-stat-value" style="color:#f59e0b;">${wds.filter(w=>w.status==='pending').length}</div><div class="admin-stat-label">Saques Pendentes</div></div>
+            </div>
+            <div class="card-box">
+              <div style="font-size:0.85rem; font-weight:bold; color:var(--text-muted); margin-bottom:15px; text-transform:uppercase;">Últimos Registros</div>
+              <table class="table">
+                <tr><th>#</th><th>Nome</th><th>Telefone</th><th>Saldo</th><th>Cadastro</th></tr>
+                ${users.slice(-10).reverse().map((u,i) => `
+                  <tr><td>${users.length - i}</td><td>${u.name}</td><td>${u.phone}</td><td style="color:var(--primary);font-weight:bold;">${formatMoneyAdmin(u.balance)}</td><td>${new Date(u.created_at || u.createdAt).toLocaleDateString()}</td></tr>
+                `).join('')}
+              </table>
+            </div>
+          `;
+        } else if(activeTab === 'users') {
+          el.innerHTML = `
+            <h2 style="margin-bottom: 24px;">Usuários Registrados</h2>
+            <div class="card-box">
+              <table class="table">
+                <tr><th>ID</th><th>Nome</th><th>Telefone</th><th>Email</th><th>Saldo</th><th>Ações</th></tr>
+                ${users.map(u => `
+                  <tr>
+                    <td>${u.id}</td>
+                    <td>${u.name}</td>
+                    <td>${u.phone}</td>
+                    <td>${u.email || '-'}</td>
+                    <td style="color:var(--primary);font-weight:bold;">${formatMoneyAdmin(u.balance)}</td>
+                    <td>
+                      <button class="action-btn btn-edit" onclick="editUser(${u.id})">Editar</button>
+                      <button class="action-btn btn-reject" onclick="deleteUser(${u.id})">Apagar</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </table>
+            </div>
+          `;
+        } else if(activeTab === 'deposits') {
+          const pending = deps.filter(d=>d.status==='pending');
+          const all = deps.filter(d=>d.status!=='pending');
+          el.innerHTML = `
+            <h2 style="margin-bottom: 24px;">Gestão de Depósitos</h2>
+            ${pending.length ? `
+              <div class="card-box" style="border: 1px solid #f59e0b;">
+                <div style="font-size:0.85rem; font-weight:bold; color:#f59e0b; margin-bottom:15px;">⏳ PENDENTES (${pending.length})</div>
+                <table class="table">
+                  <tr><th>Usuário</th><th>Valor</th><th>Método</th><th>Comprovativo</th><th>Ação</th></tr>
+                  ${pending.map(d => {
+                    const u = DB.getUser(d.userId);
+                    return `<tr>
+                      <td>${u?u.name:'-'} <br><span style="font-size:0.75rem;color:var(--text-muted);">${u?u.phone:''}</span></td>
+                      <td style="color:var(--primary);font-weight:bold;">${formatMoneyAdmin(d.amount)}</td>
+                      <td><span style="background:#333;padding:3px 8px;border-radius:12px;font-size:0.7rem;color:#fff;">${(d.method || 'N/A').toUpperCase()}</span></td>
+                      <td>
+                        <button class="action-btn" style="background:rgba(255,255,255,0.1); color:#fff; border:1px solid rgba(255,255,255,0.2);" onclick="viewScreenshot(${d.id})">🖼️ Ver Print</button>
+                      </td>
+                      <td style="min-width: 150px;">
+                        <button class="action-btn btn-approve" onclick="apprDep(${d.id})">Aprovar</button>
+                        <button class="action-btn btn-reject" onclick="rejDep(${d.id})" style="margin-top: 5px;">Rejeitar</button>
+                      </td>
+                    </tr>`;
+                  }).join('')}
+                </table>
+              </div>
+            ` : ''}
+            <div class="card-box">
+              <div style="font-size:0.85rem; font-weight:bold; color:var(--text-muted); margin-bottom:15px;">Histórico de Depósitos</div>
+              <table class="table">
+                <tr><th>Usuário</th><th>Valor</th><th>Método</th><th>Status</th><th>Data</th></tr>
+                ${all.map(d => {
+                  const u = DB.getUser(d.userId);
+                  return `<tr>
+                    <td>${u?u.name:'-'}<br><span style="font-size:0.75rem;color:var(--text-muted);">${u?u.phone:''}</span></td>
+                    <td style="color:var(--primary);font-weight:bold;">${formatMoneyAdmin(d.amount)}</td>
+                    <td><span style="background:#333;padding:3px 8px;border-radius:12px;font-size:0.7rem;color:#fff;">${(d.method||'N/A').toUpperCase()}</span></td>
+                    <td><span style="color:${d.status==='approved'?'var(--primary)':'#ef4444'};">${(d.status||'').toUpperCase()}</span></td>
+                    <td style="font-size:0.8rem;color:var(--text-muted);">${new Date(d.createdAt||d.date).toLocaleString()}</td>
+                  </tr>`;
+                }).join('')}
+              </table>
+            </div>
+          `;
+        } else if(activeTab === 'withdrawals') {
+          const pending = wds.filter(w=>w.status==='pending');
+          const all = wds.filter(w=>w.status!=='pending');
+          el.innerHTML = `
+            <h2 style="margin-bottom: 24px;">Gestão de Saques</h2>
+            ${pending.length ? `
+              <div class="card-box" style="border: 1px solid #f59e0b;">
+                <div style="font-size:0.85rem; font-weight:bold; color:#f59e0b; margin-bottom:15px;">⏳ PENDENTES (${pending.length})</div>
+                <table class="table">
+                  <tr><th>Usuário</th><th>A Pagar (c/ taxa)</th><th>Conta Destino</th><th>Ação</th></tr>
+                  ${pending.map(w => {
+                    const u = DB.getUser(w.userId);
+                    const payAmt = w.receiveAmount ? w.receiveAmount : (w.amount * 0.95).toFixed(2);
+                    return `<tr>
+                      <td>${u?u.name:'-'} <br><span style="font-size:0.75rem;color:var(--text-muted);">${u?u.phone:''}</span></td>
+                      <td>
+                        <span style="text-decoration:line-through; color:var(--text-muted); font-size:0.85rem;">${w.amount} MT</span><br>
+                        <span style="color:#f59e0b;font-weight:bold;font-size:1.1rem;">${payAmt} MT</span>
+                      </td>
+                      <td><span style="background:#333;padding:3px 8px;border-radius:12px;font-size:0.7rem;color:#fff;">${w.method}</span><br><span style="font-family:monospace;">${w.account}</span></td>
+                      <td style="min-width: 150px;">
+                        <button class="action-btn btn-approve" onclick="apprWith(${w.id})">Aprovar</button>
+                        <button class="action-btn btn-reject" onclick="rejWith(${w.id})" style="margin-top: 5px;">Rejeitar</button>
+                      </td>
+                    </tr>`;
+                  }).join('')}
+                </table>
+              </div>
+            ` : ''}
+            <div class="card-box">
+              <div style="font-size:0.85rem; font-weight:bold; color:var(--text-muted); margin-bottom:15px;">Histórico de Saques</div>
+              <table class="table">
+                <tr><th>Usuário</th><th>Valor</th><th>Método</th><th>Conta Destino</th><th>Status</th><th>Data</th></tr>
+                ${all.map(w => {
+                  const u = DB.getUser(w.userId);
+                  return `<tr>
+                    <td>${u?u.name:'-'}<br><span style="font-size:0.75rem;color:var(--text-muted);">${u?u.phone:''}</span></td>
+                    <td style="color:#f59e0b;font-weight:bold;">${formatMoneyAdmin(w.amount)}</td>
+                    <td><span style="background:#333;padding:3px 8px;border-radius:12px;font-size:0.7rem;color:#fff;">${(w.method||'N/A').toUpperCase()}</span></td>
+                    <td style="font-family:monospace;font-size:0.8rem;max-width:160px;word-break:break-all;">${w.account||'-'}</td>
+                    <td><span style="color:${w.status==='approved'?'var(--primary)':'#ef4444'};">${(w.status||'').toUpperCase()}</span></td>
+                    <td style="font-size:0.8rem;color:var(--text-muted);">${new Date(w.createdAt||w.date).toLocaleString()}</td>
+                  </tr>`;
+                }).join('')}
+              </table>
+            </div>
+          `;
+        } else if(activeTab === 'support') {
+          const msgs = DB.getAllMessages();
+          const userIds = [...new Set(msgs.map(m => m.userId))];
+          el.innerHTML = `
+            <h2 style="margin-bottom: 24px;">Central de Suporte</h2>
+            <div style="display:flex; gap:20px; height: calc(100vh - 200px); overflow:hidden;">
+              <!-- User List -->
+              <div style="width: 250px; background:var(--bg-card); border-radius:12px; border:1px solid var(--border); overflow-y:auto; padding:10px;">
+                <h3 style="font-size:1rem; margin-bottom:15px; text-align:center; color:var(--text-muted);">Conversas</h3>
+                ${userIds.map(id => {
+                  const u = DB.getUser(id);
+                  if(!u) return '';
+                  return `
+                    <div style="padding:15px; border-bottom:1px solid var(--border); cursor:pointer; border-radius:8px; transition:0.3s; margin-bottom:5px;" onmouseover="this.style.background='rgba(0,200,83,0.1)'" onmouseout="this.style.background='transparent'" onclick="openAdminChat(${u.id})">
+                      <div style="font-weight:bold; color:#fff;">${u.name}</div>
+                      <div style="font-size:0.8rem; color:var(--text-muted);">${u.phone}</div>
+                    </div>
+                  `;
+                }).join('')}
+                ${userIds.length === 0 ? '<div style="text-align:center;color:var(--text-muted);margin-top:20px;">Nenhuma mensagem recebida</div>' : ''}
+              </div>
+
+              <!-- Chat Area -->
+              <div id="adminChatArea" style="flex:1; min-height:0; background:var(--bg-card); border-radius:12px; border:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden;">
+                <div style="flex:1; display:flex; align-items:center; justify-content:center; color:var(--text-muted);">
+                  Selecione uma conversa à esquerda para responder
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      let currentChatUser = null;
+      window.openAdminChat = function(userId) {
+        currentChatUser = userId;
+        renderAdminChat();
+      };
+      
+      window.renderAdminChat = function() {
+        if(!currentChatUser) return;
+        const u = DB.getUser(currentChatUser);
+        const msgs = DB.getMessages(currentChatUser);
+        const chatArea = document.getElementById('adminChatArea');
+        if(!chatArea) return;
+
+        chatArea.innerHTML = `
+          <div style="padding:15px; background:var(--primary); color:#000; font-weight:bold; display:flex; justify-content:space-between; align-items:center;">
+            <div>Conversando com: ${u.name}</div>
+            <div style="font-size:0.85rem; background:rgba(0,0,0,0.2); padding:5px 10px; border-radius:10px;">📞 ${u.phone}</div>
+          </div>
+          <div id="adminChatBox" style="flex:1; min-height:0; padding:15px; overflow-y:scroll !important; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:10px; user-select:text;">
+            ${msgs.map((m, i) => `
+              <div style="max-width:75%; padding:10px 15px; border-radius:15px; font-size:0.95rem; align-self: ${m.sender === 'admin' ? 'flex-end' : 'flex-start'}; background: ${m.sender === 'admin' ? 'var(--primary)' : 'rgba(255,255,255,0.1)'}; color: ${m.sender === 'admin' ? '#000' : '#fff'}; border-bottom-${m.sender === 'admin' ? 'right' : 'left'}-radius: 2px; position:relative; user-select:text;">
+                <div style="user-select:text; word-break:break-word;">${m.text}</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px; gap:10px;">
+                  <button onclick="copyMsg(this, '${m.text.replace(/'/g,"&#39;").replace(/\n/g,' ')}')" style="background:rgba(0,0,0,0.15); border:none; border-radius:8px; padding:2px 8px; cursor:pointer; font-size:0.72rem; color:${m.sender === 'admin' ? '#000' : '#aaa'};">📋 Copiar</button>
+                  <span style="font-size:0.65rem; opacity:0.6;">${new Date(m.createdAt).toLocaleTimeString()}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div style="display:flex; padding:10px; background:rgba(0,0,0,0.5); border-top:1px solid var(--border);">
+            <input type="text" id="adminChatInput" style="flex:1; background:rgba(255,255,255,0.1); border:none; padding:15px; border-radius:25px; color:#fff; outline:none;" placeholder="Responder mensagem..." onkeypress="if(event.key === 'Enter') sendAdminMessage()">
+            <button style="background:var(--primary); border:none; width:50px; height:50px; border-radius:50%; margin-left:10px; cursor:pointer; font-weight:bold; font-size:1.2rem; color:#000;" onclick="sendAdminMessage()">➤</button>
+          </div>
+        `;
+        const box = document.getElementById('adminChatBox');
+        if(box) box.scrollTop = box.scrollHeight;
+      };
+
+      window.copyMsg = function(btn, text) {
+        navigator.clipboard.writeText(text).then(() => {
+          const original = btn.innerHTML;
+          btn.innerHTML = '✅ Copiado!';
+          setTimeout(() => { btn.innerHTML = original; }, 1500);
+        }).catch(() => {
+          // Fallback para browsers sem clipboard API
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          const original = btn.innerHTML;
+          btn.innerHTML = '✅ Copiado!';
+          setTimeout(() => { btn.innerHTML = original; }, 1500);
+        });
+      };
+
+      window.sendAdminMessage = async function() {
+        if(!currentChatUser) return;
+        const input = document.getElementById('adminChatInput');
+        const text = input.value.trim();
+        if(!text) return;
+        input.disabled = true;
+        await DB.addMessage({ userId: currentChatUser, sender: 'admin', text: text });
+        input.value = '';
+        input.disabled = false;
+        await DB.refreshMessages();
+        renderAdminChat();
+      };
+
+      window.viewScreenshot = function(id) {
+        const d = DB.getDeposits().find(x => x.id == id);
+        if(!d || !d.proof) return showToast('Nenhum comprovativo anexado', 'error');
+        openModal(`
+          <button class="modal-close" onclick="closeModal()">×</button>
+          <div class="modal-title">🖼️ Comprovativo de Pagamento</div>
+          <div style="text-align:center;">
+            <img src="${d.proof}" style="max-width:100%; max-height:400px; border-radius:12px; box-shadow: 0 4px 20px rgba(0,0,0,0.5);">
+          </div>
+          <div style="margin-top:20px; color:var(--text-muted); font-size:0.9rem; text-align:center;">
+            ID: #${d.id} · Valor: <span style="color:var(--primary); font-weight:bold;">${formatMoneyAdmin(d.amount)}</span>
+          </div>
+        `);
+      };
+
+      window.openModal = function(html) {
+        document.getElementById('modalContent').innerHTML = html;
+        document.getElementById('modalOverlay').style.display = 'flex';
+      };
+      window.closeModal = function() {
+        document.getElementById('modalOverlay').style.display = 'none';
+      };
+
+      window.editUser = function(id) {
+        const u = DB.getUser(id);
+        openModal(`
+          <button class="modal-close" onclick="closeModal()">×</button>
+          <div class="modal-title">✏️ Editar Usuário: ${u.name}</div>
+          <div class="field-group"><label class="field-label">Nome</label><input class="field-input" id="eu_name" value="${u.name}"></div>
+          <div class="field-group"><label class="field-label">Telefone</label><input class="field-input" id="eu_phone" value="${u.phone}"></div>
+          <div class="field-group"><label class="field-label">Saldo (MZN)</label><input class="field-input" id="eu_balance" type="number" value="${u.balance}"></div>
+          <div class="field-group"><label class="field-label">Senha</label><input class="field-input" id="eu_pass" value="${u.password}"></div>
+          <button class="btn-submit" onclick="saveUser(${id})">Salvar Alterações</button>
+        `);
+      };
+
+      window.saveUser = function(id) {
+        const name = document.getElementById('eu_name').value;
+        const phone = document.getElementById('eu_phone').value;
+        const balanceStr = document.getElementById('eu_balance').value;
+        const password = document.getElementById('eu_pass').value;
+        
+        const balance = parseFloat(balanceStr);
+        if (isNaN(balance)) return showToast('Saldo inválido. Use apenas números.', 'error');
+        
+        DB.updateUser(id, { name, phone, balance, password });
+        closeModal();
+        showToast('Usuário salvo!', 'success');
+        renderLayout();
+      };
+
+      window.deleteUser = function(id) {
+        if(confirm('Atenção: Isso excluirá o usuário para sempre. Continuar?')) {
+          if(DB.deleteUser) {
+            DB.deleteUser(id);
+          } else {
+            DB.cache.users = DB.cache.users.filter(u => u.id != id);
+            DB.saveLocal();
+          }
+          showToast('Usuário excluído!', 'success');
+          renderLayout();
+        }
+      };
+
+      window.apprDep = async (id) => {
+        const d = DB.getDeposits().find(x => x.id == id);
+        const u = DB.getUser(d.userId);
+        if(!d || !u) return;
+        await DB.updateDeposit(id, { status: 'approved' });
+        await DB.updateUser(u.id, { balance: parseFloat(u.balance) + parseFloat(d.amount) });
+        renderLayout(); showToast("Depósito Aprovado!", "success");
+      };
+      window.rejDep = async (id) => {
+        await DB.updateDeposit(id, { status: 'rejected' });
+        renderLayout(); showToast("Depósito Rejeitado!", "error");
+      };
+      window.apprWith = async (id) => {
+        await DB.updateWithdrawal(id, { status: 'approved' });
+        renderLayout(); showToast("Saque Aprovado!", "success");
+      };
+      window.rejWith = async (id) => {
+        const w = DB.getWithdrawals().find(x => x.id == id);
+        const u = DB.getUser(w.userId);
+        if(!w || !u) return;
+        await DB.updateUser(u.id, { balance: parseFloat(u.balance) + parseFloat(w.amount) });
+        await DB.updateWithdrawal(id, { status: 'rejected' });
+        renderLayout(); showToast("Rejeitado e reembolsado!", "error");
+      };
+
+      if (sessionStorage.getItem('admin_logged_in') === 'true') {
+        renderLayout();
+      } else {
+        showAdminLogin();
+      }
+
+      // Polling de mensagens — actualiza as mensagens do Supabase a cada 5s quando no separador de suporte
+      setInterval(async () => {
+        if(activeTab === 'support' && sessionStorage.getItem('admin_logged_in') === 'true') {
+          await DB.refreshMessages();
+          // Re-renderiza a lista de conversas e, se houver chat aberto, actualiza-o
+          const userList = document.querySelector('.admin-sidebar') ? document.getElementById('adminContent') : null;
+          if(userList) {
+            // Actualiza apenas a area de chat sem redesenhar o layout todo
+            renderAdminChatSilent();
+          }
+        }
+      }, 5000);
+
+      // Actualiza a area de chat sem redesenhar o layout completo
+      window.renderAdminChatSilent = function() {
+        const msgs = DB.getAllMessages();
+        const userIds = [...new Set(msgs.map(m => m.userId))];
+        // Actualiza lista de conversas
+        const convEl = document.querySelector('[id^="conv_"]');
+        // Se ja ha chat aberto, apenas re-renderiza o chat
+        if(currentChatUser) {
+          renderAdminChat();
+        } else {
+          // Re-renderiza o conteudo do separador
+          renderTab();
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

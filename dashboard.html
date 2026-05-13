@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Início</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .home-tabs {
+      display: flex; justify-content: center; gap: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--border);
+    }
+    .home-tab {
+      padding-bottom: 10px; color: var(--text-muted); font-size: 1.1rem; font-weight: bold; cursor: pointer; transition: 0.3s;
+    }
+    .home-tab.active {
+      color: var(--primary); border-bottom: 2px solid var(--primary);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+
+      const myInvests = DB.getInvestments(user.id);
+
+      const todayStr = new Date().toLocaleDateString();
+
+      // Calcular lucro obtido neste mês
+      let monthlyProfit = 0;
+      const currentMonth = new Date().getMonth();
+      const currentYear = new Date().getFullYear();
+      
+      if (user.profit_history) {
+        monthlyProfit = user.profit_history
+          .filter(p => {
+            const d = new Date(p.date);
+            return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+          })
+          .reduce((sum, p) => sum + p.amount, 0);
+      }
+
+      window.claimProductProfit = async function(pkgId) {
+        const inv = DB.cache.investments.find(i => i.userId === user.id && i.packageId === pkgId);
+        if (!inv || inv.last_claim === todayStr) return;
+
+        const pkg = CRYPTO_PRODUCTS.find(p => p.id === pkgId);
+        if(!pkg) return;
+
+        // Controle por Data de Expiração
+        const txDate = new Date(inv.created_at || inv.createdAt || Date.now());
+        const expDate = new Date(txDate);
+        expDate.setDate(expDate.getDate() + (inv.days || pkg.days));
+        
+        if (new Date() >= expDate || inv.claimed_days >= pkg.days) {
+          inv.status = 'completed';
+          DB.saveLocal();
+          return showToast('O ciclo de validade expirou!', 'error');
+        }
+
+        inv.last_claim = todayStr;
+        inv.claimed_days = (inv.claimed_days || 0) + 1;
+        
+        if (inv.claimed_days >= pkg.days || new Date() >= expDate) {
+          inv.status = 'completed';
+        }
+        
+        DB.saveLocal();
+        
+        user.balance += pkg.dailyReturn;
+        user.profit_history = user.profit_history || [];
+        user.profit_history.push({ date: new Date().toISOString(), amount: pkg.dailyReturn });
+        
+        await DB.updateUser(user.id, { balance: user.balance, profit_history: user.profit_history });
+        
+        showToast(`Recebeu ${pkg.dailyReturn.toLocaleString()} MZN de lucro!`, 'success');
+        setTimeout(() => location.reload(), 1500);
+      };
+
+      window.buyProduct = async function(id) {
+        const pkg = CRYPTO_PRODUCTS.find(p => p.id === id);
+        if(user.balance < pkg.price) return showToast('Saldo insuficiente', 'error');
+        if(myInvests.find(i => i.packageId === pkg.id)) return showToast('Produto já ativado', 'error');
+        
+        if(!confirm(`Ativar ${pkg.name} por ${formatMoney(pkg.price)}?`)) return;
+
+        // Bloqueia se tem máquina ativa de ciclo MAIOR ou IGUAL (não pode ter 2 activas do mesmo nível)
+        const hasActiveHigher = myInvests.find(i => i.status !== 'completed' && i.investment >= pkg.price);
+        if (hasActiveHigher) return showToast('Já tem uma máquina activa de igual ou superior valor. Aguarde o ciclo terminar.', 'error');
+
+        // Força upgrade após ciclo completo
+        const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+        if (maxCompletedPrice > 0 && pkg.price <= maxCompletedPrice) {
+            return showToast('Evolução Obrigatória: Compre uma máquina superior ao seu último ciclo.', 'error');
+        }
+
+        user.balance -= pkg.price;
+        await DB.updateUser(user.id, { balance: user.balance });
+        await DB.addInvestment({
+          userId: user.id, packageId: pkg.id, name: pkg.name, 
+          investment: pkg.price, returnTotal: pkg.totalReturn, days: pkg.days, claimed_days: 0
+        });
+
+        if (user.referred_by) {
+          const inviter = DB.getUsers().find(u => u.referral_code === user.referred_by);
+          if (inviter) {
+            const bonus = pkg.price * 0.05; // 5% de comissão sobre a máquina
+            inviter.balance = (parseFloat(inviter.balance) || 0) + bonus;
+            inviter.commissions = (parseFloat(inviter.commissions) || 0) + bonus;
+            await DB.updateUser(inviter.id, { balance: inviter.balance, commissions: inviter.commissions });
+          }
+        }
+
+        showToast('Ativado com sucesso!', 'success');
+        setTimeout(() => location.reload(), 1500);
+      };
+
+      window.switchTab = function(tabName) {
+        document.querySelectorAll('.home-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        
+        document.getElementById('tab-btn-' + tabName).classList.add('active');
+        document.getElementById('content-' + tabName).classList.add('active');
+      };
+
+      const bannerImages = [
+        "https://tvblog-static.tradingview.com/uploads/2025/12/crypto-btcc-on-tradingview_blogcover-800x400.jpg",
+        "https://algardata.com/wp-content/uploads/2021/05/artigo_cripto_header_05_21_EN.png",
+        "https://blog.bitcoiva.com/wp-content/uploads/2025/02/Free-Cryptocurrency-in-India.jpg",
+        "https://blog.bitcoiva.com/wp-content/uploads/2025/05/blog.jpg",
+        "https://external-preview.redd.it/government-btc-holdings-2026-who-holds-the-most-btc-as-of-v0-5cgeqcr_6t8JOjfZa-pI0EmM4GSwvFIoaNP94heZ8fk.png?auto=webp&s=8ddf534d51eaff540d5b63982d0c0fc53766cdf1"
+      ];
+      const initialBanner = bannerImages[Math.floor(Math.random() * bannerImages.length)];
+
+      const html = `
+        ${buildTopbar('Início')}
+
+        <div class="banner-container">
+          <img id="news-banner" src="${initialBanner}" style="width:100%; height:160px; object-fit:cover; border-radius:12px; display:block;">
+        </div>
+
+        <div class="quick-actions">
+          <div class="action-item" onclick="location.href='depositar.html'">
+            <div class="action-icon">↑</div>
+            <div class="action-text">Recarregar</div>
+          </div>
+          <div class="action-item" onclick="location.href='sacar.html'">
+            <div class="action-icon">💳</div>
+            <div class="action-text">Saque</div>
+          </div>
+          <div class="action-item" onclick="location.href='sobre.html'">
+            <div class="action-icon">🏢</div>
+            <div class="action-text">Sobre Nós</div>
+          </div>
+          <div class="action-item" onclick="location.href='chat.html'">
+            <div class="action-icon">🎧</div>
+            <div class="action-text">Serviço</div>
+          </div>
+        </div>
+
+        <div style="padding: 0 15px;">
+          <div style="background: var(--bg-card); border-radius: 12px; padding: 20px; display: flex; justify-content: space-between; border: 1px solid var(--border); margin-bottom: 20px;">
+            <div style="text-align: center; flex: 1;">
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px;">Saldo Total</div>
+              <div style="font-size: 1.2rem; font-weight: bold; color: var(--primary);">${formatMoney(user.balance)}</div>
+            </div>
+            <div style="width: 1px; background: var(--border);"></div>
+            <div style="text-align: center; flex: 1;">
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px;">Lucro Mensal</div>
+              <div style="font-size: 1.2rem; font-weight: bold; color: var(--text-main);">${monthlyProfit.toLocaleString()} MZN</div>
+            </div>
+          </div>
+
+          <!-- TAB SYSTEM -->
+          <div class="home-tabs">
+            <div id="tab-btn-investir" class="home-tab active" onclick="switchTab('investir')">Investir</div>
+            <div id="tab-btn-acoes" class="home-tab" onclick="switchTab('acoes')">Ações</div>
+          </div>
+
+          <!-- TAB: INVESTIR -->
+          <div id="content-investir" class="tab-content active">
+            ${CRYPTO_PRODUCTS.map(p => {
+              const owned = myInvests.find(i => i.packageId === p.id);
+              const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+              
+              let isCompleted = owned && owned.status === 'completed';
+              
+              if (owned && !isCompleted) {
+                const txDate = new Date(owned.created_at || owned.createdAt || Date.now());
+                const expDate = new Date(txDate);
+                expDate.setDate(expDate.getDate() + (owned.days || p.days));
+                if (new Date() >= expDate || owned.claimed_days >= p.days) {
+                  isCompleted = true;
+                  owned.status = 'completed';
+                  DB.saveLocal();
+                }
+              }
+
+              const canClaim = owned && owned.last_claim !== todayStr && !isCompleted;
+              
+              let btnHtml = '';
+              if (!owned) {
+                if (maxCompletedPrice > 0 && p.price <= maxCompletedPrice) {
+                  btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Upgrade Necessário</button>`;
+                } else {
+                  btnHtml = `<button class="btn-buy" onclick="buyProduct(${p.id})">Ativar Agora</button>`;
+                }
+              } else if (isCompleted) {
+                btnHtml = `<button class="btn-buy" disabled style="background: #ef4444; color: #fff;">Ciclo Finalizado</button>`;
+              } else if (canClaim) {
+                btnHtml = `<button class="btn-buy" style="background: #00C853; color: #fff;" onclick="claimProductProfit(${p.id})">💰 Receber ${p.dailyReturn} MT</button>`;
+              } else {
+                btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Lucro Recebido Hoje</button>`;
+              }
+
+              return `
+              <div class="product-card" style="border-top: 3px solid ${p.color};">
+                ${p.badge ? `<div class="urgency-badge">${p.badge}</div>` : ''}
+                
+                <div class="product-header">
+                  <img src="${p.logo}" class="product-img" style="border: 2px solid ${p.color};">
+                  <div>
+                    <div class="product-name" style="color: ${p.color};">${p.fullName}</div>
+                    <div class="product-desc">VIP ${p.vipLevel} • ${p.days} Dias de Ciclo</div>
+                  </div>
+                </div>
+
+                <div class="progress-container">
+                  <div class="progress-bar" style="width: ${p.scarcity}%; background: ${p.color};"></div>
+                </div>
+                <div style="font-size: 0.7rem; color: var(--text-muted); text-align: right; margin-bottom: 15px;">
+                  Esgotado: ${p.scarcity}%
+                </div>
+
+                <div class="product-details">
+                  <div class="p-detail">
+                    <div class="p-lbl">Preço (MT)</div>
+                    <div class="p-val">${p.price.toLocaleString()}</div>
+                  </div>
+                  <div class="p-detail">
+                    <div class="p-lbl">Renda Diária</div>
+                    <div class="p-val" style="color: var(--primary);">${p.dailyReturn.toLocaleString()}</div>
+                  </div>
+                  <div class="p-detail">
+                    <div class="p-lbl">Retorno Total</div>
+                    <div class="p-val">${p.totalReturn.toLocaleString()}</div>
+                  </div>
+                </div>
+
+                ${btnHtml}
+              </div>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- TAB: AÇÕES -->
+          <div id="content-acoes" class="tab-content">
+            <div style="text-align: center; padding: 40px 20px; color: var(--text-muted); background: var(--bg-card); border-radius: 12px; border: 1px solid var(--border);">
+              <div style="font-size: 3rem; margin-bottom: 15px; opacity: 0.5;">💡</div>
+              <div style="font-weight: bold; font-size: 1.1rem; color: var(--primary);">Em Breve</div>
+            </div>
+          </div>
+
+        </div>
+
+        ${buildBottomNav('index')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+      
+      setInterval(() => {
+        const banner = document.getElementById('news-banner');
+        if(banner) {
+          const randomImg = bannerImages[Math.floor(Math.random() * bannerImages.length)];
+          banner.src = randomImg;
+        }
+      }, 25000); // 25 segundos
+    })();
+  </script>
+</body>
+</html>
